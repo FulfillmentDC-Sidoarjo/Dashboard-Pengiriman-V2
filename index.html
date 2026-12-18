@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="id" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f5f7fb" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Kesaktian • Peta pengiriman</title>
+    <link rel="icon" href="logo.svg" />
+    <link rel="preload" href="inter.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="ui.css" />
+    <script src="icons.js" defer></script>
+    <script src="atlas.js" defer></script>
+    <script src="engine.js" defer></script>
+    <script src="demo.js" defer></script>
+    <script src="map.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="word"><img src="logo.svg" width="36" height="36" alt="" />Kesaktian</div>
+      <nav aria-label="Halaman">
+        <button data-tab="map" class="on"><i data-i="Map"></i>Peta<span> pengiriman</span></button>
+        <button data-tab="table"><i data-i="List"></i>Daftar order</button>
+        <button data-tab="sail"><i data-i="Ship"></i>Pelayaran</button>
+      </nav>
+      <div class="tools">
+        <button id="source" title="Informasi dan kualitas data"><b></b><span id="feed">Memuat…</span></button>
+        <button class="icon" id="refresh" aria-label="Muat ulang data"><i data-i="RefreshCw"></i></button>
+        <button class="icon" id="theme" aria-label="Mode gelap"><i data-i="Moon"></i></button>
+        <button class="primary" id="load" aria-label="Muat data">
+          <i data-i="CloudUpload"></i><span>Muat data</span>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section id="kpis" aria-label="Ringkasan"></section>
+      <section id="workspace">
+        <div id="left">
+          <section class="toolbar" aria-label="Pencarian dan filter">
+            <label class="search"
+              ><i data-i="Search"></i
+              ><input
+                id="q"
+                type="search"
+                placeholder="Cari order, kapal, driver, atau kota…"
+                aria-label="Cari pengiriman"
+                autocomplete="off"
+              /><kbd>/</kbd></label
+            >
+            <button id="dates" aria-label="Semua tanggal" class="control">
+              <i data-i="CalendarDays"></i><span>Semua tanggal</span><i data-i="ChevronDown"></i>
+            </button>
+            <label class="control select status"
+              ><select id="status" aria-label="Status pengiriman">
+                <option value="">Semua status</option></select
+              ><i data-i="ChevronDown"></i
+            ></label>
+            <button class="control" id="filters" aria-label="Filter">
+              <i data-i="SlidersHorizontal"></i><span>Filter</span><b id="nfilter" hidden></b>
+            </button>
+            <button id="reset" class="icon" aria-label="Hapus semua filter" hidden>
+              <i data-i="RotateCcw"></i>
+            </button>
+          </section>
+          <div id="mapPanel">
+            <div
+              id="map"
+              role="region"
+              aria-label="Peta interaktif Indonesia. Gunakan tombol panah untuk menggeser, plus dan minus untuk memperbesar dan memperkecil."
+              tabindex="0"
+            >
+              <svg id="geog" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg>
+              <div id="labels"></div>
+              <svg id="tracks" xmlns="http://www.w3.org/2000/svg"></svg>
+              <div id="marks"></div>
+            </div>
+            <div class="mapTop">
+              <button id="layers" class="mapbtn" aria-expanded="false">
+                <i data-i="Layers"></i>Lapisan<i data-i="ChevronDown"></i>
+              </button>
+              <div id="layerlist" class="pop" hidden></div>
+              <button id="region" hidden></button>
+            </div>
+            <button class="mapbtn icon" id="expand" aria-label="Perbesar peta">
+              <i data-i="Maximize"></i>
+            </button>
+            <div class="mapTools">
+              <button class="mapbtn icon" id="locate" aria-label="Tampilkan semua titik">
+                <i data-i="LocateFixed"></i>
+              </button>
+              <div>
+                <button class="icon" id="zin" aria-label="Perbesar"><i data-i="Plus"></i></button
+                ><button class="icon" id="zout" aria-label="Perkecil"><i data-i="Minus"></i></button>
+              </div>
+            </div>
+            <div id="legend"></div>
+            <button id="credit" aria-label="Sumber dan metode peta">Natural Earth · GeoNames · Mapzen</button>
+            <div id="mapempty" hidden></div>
+          </div>
+          <section id="records" hidden></section>
+        </div>
+        <aside id="side">
+          <section class="sideTop">
+            <div class="sideTitle">
+              <h1>Pengiriman</h1>
+              <span class="count" id="count">0</span
+              ><button class="icon" id="sort" aria-label="Urutkan pengiriman">
+                <i data-i="ArrowUpDown"></i>
+              </button>
+            </div>
+            <div id="modes" class="switch">
+              <button data-mode="" class="on">Semua</button
+              ><button data-mode="sea"><i data-i="Ship"></i>Laut</button
+              ><button data-mode="road"><i data-i="Truck"></i>Darat</button>
+            </div>
+          </section>
+          <div id="list"></div>
+          <section id="detail" hidden></section>
+        </aside>
+      </section>
+    </main>
+    <dialog id="modal"></dialog>
+    <div id="tooltip" role="tooltip" hidden></div>
+    <div id="toast" role="status" hidden></div>
+    <div id="busy" role="status">
+      <span></span><strong id="busytext">Menyiapkan peta…</strong><button id="cancel" hidden>Batalkan</button>
+    </div>
+    <noscript>Aktifkan JavaScript untuk menampilkan peta.</noscript>
+  </body>
+</html>

@@ -1,0 +1,35 @@
+KESAKTIAN / Peta vektor Indonesia
+
+Natural Earth • https://www.naturalearthdata.com/
+Public domain, resolusi 1:10 juta. Batas administratif, garis pantai, danau, sungai, batimetri disederhanakan dan diproyeksikan ulang untuk tampilan layar. Batas wilayah bersifat referensi dan tidak mengikuti semua pemekaran terbaru.
+
+GeoNames • https://www.geonames.org/ • https://download.geonames.org/export/dump/
+CC BY 4.0 • https://creativecommons.org/licenses/by/4.0/
+Referensi nama dan koordinat kota Indonesia dari GeoNames. Data dipilih, dibulatkan, diberi wilayah pendekatan, alias dan titik pendekatan pelabuhan tambahan. Titik kota tidak mewakili alamat persis penerima.
+
+Rute laut dihitung secara lokal pada kisi di luar poligon daratan Natural Earth. Geometri disederhanakan untuk visualisasi. Tanpa AIS, GPS, atau informasi keselamatan pelayaran. Jangan gunakan untuk navigasi.
+
+Inter • https://rsms.me/inter/ • OFL 1.1 (INTER-LICENSE.txt)
+Lucide • https://lucide.dev/ • ISC/MIT (LUCIDE-LICENSE.txt)
+
+Relief turunan Mapzen Terrain Tiles • https://registry.opendata.aws/terrain-tiles/
+Diolah menjadi tiga lapisan kontur vektor. Atribusi penyedia di bawah.
+https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+* ArcticDEM terrain data DEM(s) were created from DigitalGlobe, Inc., imagery and
+  funded under National Science Foundation awards 1043681, 1559691, and 1542736;
+* Australia terrain data © Commonwealth of Australia (Geoscience Australia) 2017;
+* Austria terrain data © offene Daten Österreichs – Digitales Geländemodell (DGM)
+  Österreich;
+* Canada terrain data contains information licensed under the Open Government
+  Licence – Canada;
+* Europe terrain data produced using Copernicus data and information funded by the
+  European Union - EU-DEM layers;
+* Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration
+* Mexico terrain data source: INEGI, Continental relief, 2016;
+* New Zealand terrain data Copyright 2011 Crown copyright (c) Land Information New
+  Zealand and the New Zealand Government (All rights reserved);
+* Norway terrain data © Kartverket;
+* United Kingdom terrain data © Environment Agency copyright and/or database right
+  2015. All rights reserved;
+* United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data
+  courtesy of the U.S. Geological Survey.
