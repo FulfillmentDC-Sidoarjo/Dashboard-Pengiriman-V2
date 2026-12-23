@@ -354,7 +354,7 @@ function apply(adapt = false, keep = false) {
     list.scrollTop = pos;
     if (key) {
       let g = groups.find((g) => g.key === key);
-      if (g) choose([g]);
+      if (g) choose([g], keep);
     }
   } else renderTable();
 }
@@ -514,9 +514,9 @@ function openGroup(g) {
   }
   if (g) choose([g]);
 }
-function choose(items) {
+function choose(items, stayFull = false) {
   if (!items?.[0]) return;
-  map.leaveFull();
+  if (!stayFull) map.leaveFull();
   hideTip();
   sel = items.length === 1 ? items[0] : null;
   map.focus(sel);
@@ -930,7 +930,11 @@ $('#source').onclick = () => {
     'Informasi data',
     fields([
       ['Sumber', source === 'demo' ? 'Contoh fiktif' : sourceFile?.name || 'Snapshot bersama'],
-      ['Dimuat', new Date(sourceTime).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' WIB'],
+      ['Dimuat', siteTime(sourceTime)],
+      ...(source === 'site' && siteSession ? [
+        ['Auto Refresh', siteSession.paused ? 'Dijeda' : $('#feed').textContent + ' · 60 detik'],
+        ['Pemeriksaan terakhir', siteTime(siteSession.lastCheck)],
+      ] : []),
       ['Order', num(data.rows.length)],
       ['CBM kosong / tidak valid', num(m.missing || 0)],
       ['Nilai tanggal tidak valid', num(m.invalidDate || 0)],
@@ -942,8 +946,14 @@ $('#source').onclick = () => {
       (m.legacy
         ? '<p class="warn">CSV lama belum menyertakan moda dan jadwal. Gunakan ekspor gabungan untuk pelayaran.</p>'
         : '') +
-      '<p>Waktu muat adalah waktu saat berkas dibuka. Perubahan PostgreSQL terlihat setelah ekspor baru dimuat.</p>',
+      '<p>Waktu muat adalah waktu snapshot terakhir berhasil dimuat. Auto Refresh mengikuti publikasi GitHub Pages; bukan koneksi langsung PostgreSQL.</p>',
+    source === 'site' && siteSession
+      ? '<div class="btnRow"><button id="lockShared" class="secondary">' + icon('LockKeyhole') + 'Kunci sesi</button><button id="toggleAuto" class="primary">' +
+        (siteSession.paused ? 'Lanjutkan Auto Refresh' : 'Jeda Auto Refresh') + '</button></div>'
+      : '',
   );
+  if ($('#toggleAuto')) $('#toggleAuto').onclick = toggleAuto;
+  if ($('#lockShared')) $('#lockShared').onclick = lockShared;
 };
 function loadDialog() {
   modal(
@@ -973,51 +983,137 @@ function loadDialog() {
 }
 $('#load').onclick = loadDialog;
 const cap = 128 * 1024 * 1024;
+const siteCap = 50 * 1024 * 1024;
+const refreshInterval = 60000;
+const decoder = new TextDecoder('utf-8', { fatal: true });
 let worker, stop;
+let siteSession = null, refreshTimer = null;
 function busy(msg = '') {
   $('#busytext').textContent = msg;
   $('#busy').hidden = !msg;
   $('#cancel').hidden = !worker;
 }
-function parseAsync(txt) {
-  if (typeof Worker === 'undefined') return Promise.resolve(E.parse(txt, ATLAS.cities));
+function parseAsync(txt, { background = false, signal } = {}) {
+  if (signal?.aborted) return Promise.reject(Error('Pemeriksaan dibatalkan.'));
+  if (typeof Worker === 'undefined') return Promise.resolve().then(() => E.parse(txt, ATLAS.cities));
   return new Promise((resolve, reject) => {
     const src =
       'const engine=(' +
       DataEngine.toString() +
       ')();onmessage=e=>{try{postMessage(engine.parse(e.data[0],e.data[1]))}catch(err){postMessage({error:err.message})}}';
-    let url = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
-    const clear = () => {
-      worker?.terminate();
-      worker = null;
+    const url = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
+    let parser, timeout, settled = false;
+    const end = (err, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort', abort);
+      parser?.terminate();
       URL.revokeObjectURL(url);
+      if (worker === parser) {
+        worker = null;
+        stop = null;
+      }
+      if (err) reject(err);
+      else resolve(value);
     };
-    try {
-      worker = new Worker(url);
-    } catch {
-      clear();
-      resolve(E.parse(txt, ATLAS.cities));
+    const abort = () => end(Error('Pemeriksaan dibatalkan.'));
+    try { parser = new Worker(url); }
+    catch {
+      URL.revokeObjectURL(url);
+      try { resolve(E.parse(txt, ATLAS.cities)); } catch (err) { reject(err); }
       return;
     }
-    busy('Memeriksa data…');
-    worker.onmessage = (e) => {
-      clear();
-      if (e.data.error) reject(Error(e.data.error));
-      else resolve(e.data);
-    };
-    worker.onerror = () => {
-      clear();
-      reject(Error('Berkas tidak dapat diproses. Periksa isi dan ukuran berkas.'));
-    };
-    stop = () => {
-      clear();
-      reject(Error('Impor dibatalkan.'));
-    };
-    worker.postMessage([txt, ATLAS.cities]);
+    if (!background) {
+      worker = parser;
+      stop = abort;
+      busy('Memeriksa data…');
+    }
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) { abort(); return; }
+    timeout = setTimeout(() => end(Error('Pemrosesan data terlalu lama.')), 120000);
+    parser.onmessage = (e) => e.data.error ? end(Error(e.data.error)) : end(null, e.data);
+    parser.onerror = () => end(Error('Berkas tidak dapat diproses. Periksa isi dan ukuran berkas.'));
+    try { parser.postMessage([txt, ATLAS.cities]); }
+    catch (err) { end(err); }
   });
 }
 $('#cancel').onclick = () => stop?.();
-function commit(result, kind, file) {
+function siteTime(t) {
+  return t ? new Date(t).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' WIB' : '—';
+}
+function setSiteStatus(session, status) {
+  if (siteSession !== session || source !== 'site') return;
+  session.status = status;
+  const labels = {
+    active: ['Auto aktif', 'Pemeriksaan otomatis setiap 60 detik', 'var(--teal)'],
+    checking: ['Auto mengecek', 'Memeriksa snapshot terbaru', '#eba12b'],
+    deferred: ['Auto menunggu', 'Menunggu tab atau interaksi siap', '#eba12b'],
+    paused: ['Auto dijeda', 'Pemeriksaan otomatis dijeda', '#eba12b'],
+    failed: ['Auto tertunda', 'Pemeriksaan gagal; data terakhir dipertahankan', '#d97706'],
+    unlock: ['Buka ulang', 'Snapshot baru belum dapat didekripsi. Klik Muat ulang data untuk memasukkan frasa kembali.', '#d97706'],
+  };
+  const [label, message, color] = labels[status] || labels.active;
+  $('#feed').textContent = label;
+  $('#source').style.setProperty('--accent', color);
+  $('#source').title = message + ' | Cek terakhir: ' + siteTime(session.lastCheck);
+  $('#source').setAttribute('aria-label', $('#source').title);
+}
+function forgetSite() {
+  clearTimeout(refreshTimer);
+  refreshTimer = null;
+  const old = siteSession;
+  siteSession = null;
+  if (old) {
+    old.key = null;
+    old.controller?.abort();
+  }
+}
+function scheduleRefresh(session, duration = refreshInterval) {
+  clearTimeout(refreshTimer);
+  refreshTimer = null;
+  if (siteSession !== session || session.paused) return;
+  refreshTimer = setTimeout(() => refreshShared(false), duration);
+}
+function sessionReady(session) {
+  return siteSession === session && source === 'site' && !!session.key;
+}
+function updateAllowed() {
+  // A modal may contain user edits or an order detail. An open cluster has
+  // no stable selection key, so avoid replacing it underneath the user.
+  return !document.hidden && !dialog.open && $('#busy').hidden &&
+    (detail.hidden || !!sel) && !$('#workspace').matches(':active');
+}
+async function cipherHash(ab) {
+  const digest = await crypto.subtle.digest('SHA-256', ab);
+  return [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+function encrypted(ab, max = cap) {
+  const bytes = new Uint8Array(ab);
+  if (bytes.length < 49 || bytes.length > max || bytes[0] !== 75 || bytes[1] !== 69 ||
+      bytes[2] !== 83 || bytes[3] !== 51) throw Error('Snapshot terenkripsi tidak sesuai format KES3.');
+  if (!globalThis.crypto?.subtle) throw Error('Dekripsi memerlukan HTTPS.');
+  return bytes;
+}
+async function deriveBase(password) {
+  const bytes = new TextEncoder().encode(password);
+  try { return await crypto.subtle.importKey('raw', bytes, 'PBKDF2', false, ['deriveKey']); }
+  finally { bytes.fill(0); }
+}
+async function decryptSnapshot(ab, base, max = cap) {
+  const bytes = encrypted(ab, max);
+  const key = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: bytes.subarray(4,20), iterations: 600000, hash:'SHA-256' },
+    base, { name:'AES-GCM', length:256 }, false, ['decrypt'],
+  );
+  const plain = await crypto.subtle.decrypt(
+    { name:'AES-GCM', iv:bytes.subarray(20,32), additionalData:bytes.subarray(0,32) },
+    key, bytes.subarray(32),
+  );
+  return decoder.decode(plain);
+}
+function commit(result, kind, file, shared = null) {
+  forgetSite();
   detail.replaceChildren();
   $('#records').replaceChildren();
   dialog.replaceChildren();
@@ -1031,74 +1127,109 @@ function commit(result, kind, file) {
   $('#refresh').title = $('#refresh').getAttribute('aria-label');
   $('#feed').textContent = kind === 'demo' ? 'Data demo' : kind === 'site' ? 'Data bersama' : 'Data lokal';
   $('#source').style.setProperty('--accent', kind === 'demo' ? '#eba12b' : 'var(--teal)');
+  $('#source').title = 'Informasi dan kualitas data';
+  $('#source').setAttribute('aria-label', $('#source').title);
   reset();
   busy();
-  if (kind !== 'demo')
-    toast(
-      num(data.rows.length) +
-        ' order dimuat' +
-        (data.meta.legacy
-          ? ' · CSV lama tanpa jadwal kapal'
-          : data.meta.missing
-            ? ' · ' + num(data.meta.missing) + ' CBM perlu diperiksa'
-            : ''),
-    );
+  if (kind === 'site' && shared) {
+    siteSession = { key: shared.key, hash: shared.hash, etag: shared.etag || '', lastCheck: Date.now(),
+      paused: false, controller: null, inflight: false, failures: 0, status: 'active' };
+    setSiteStatus(siteSession, 'active');
+    scheduleRefresh(siteSession);
+  }
+  if (kind !== 'demo') toast(num(data.rows.length) + ' order dimuat' +
+    (data.meta.legacy ? ' · CSV lama tanpa jadwal kapal' : data.meta.missing ?
+      ' · ' + num(data.meta.missing) + ' CBM perlu diperiksa' : ''));
 }
 function demo() {
-  const t = Date.now();
-  commit(E.parse(demoData(t), ATLAS.cities), 'demo', null);
+  commit(E.parse(demoData(Date.now()), ATLAS.cities), 'demo', null);
 }
-const decoder = new TextDecoder('utf-8', { fatal: true });
-async function handleBytes(ab, file) {
+// Commit only a fully authenticated and parsed new snapshot. Keep the
+// navigation state, active filters, sort, page, selection and scroll.
+function replaceShared(result, hash, etag, session) {
+  if (!sessionReady(session)) return false;
+  if (!result.rows.length) throw Error('Snapshot baru kosong; data lama dipertahankan.');
+  const old = data, oldTime = sourceTime;
+  const key = sel?.key, selectedOrder = sel?.r?.id;
+  const detailScroll = detail.scrollTop, listScroll = list.scrollTop;
+  const jobs = list.querySelectorAll('.journey').length;
+  const related = $('#related')?.querySelectorAll('[data-r]').length || 0;
+  const scroll = $('.scroller');
+  const sx = scroll?.scrollLeft || 0, sy = scroll?.scrollTop || 0;
+  const oldPage = page;
+  try {
+    data = result;
+    sourceTime = Date.now();
+    apply(false,true);
+    if (view === 'map') {
+      if (key && !sel && selectedOrder) {
+        const match = groups.find(g => g.rows.some(r => r.id === selectedOrder));
+        if (match) choose([match], true);
+      }
+      for (let n = 40; n < Math.min(jobs,showing.length); n += 40) appendJobs();
+      list.scrollTop = listScroll;
+      if (sel) {
+        for (let n = 30; n < Math.min(related,sel.rows.length); n += 30) {
+          const more = $('#relMore');
+          if (!more) break;
+          more.click();
+        }
+        detail.scrollTop = detailScroll;
+      }
+    } else $('.scroller')?.scrollTo(sx,sy);
+  } catch (err) {
+    data = old;
+    sourceTime = oldTime;
+    page = oldPage;
+    try { apply(false,true); } catch {}
+    throw err;
+  }
+  session.hash = hash;
+  session.etag = etag || '';
+  toast('Data diperbarui otomatis · ' + num(data.rows.length) + ' order');
+  return true;
+}
+async function handleBytes(ab, file, etag = '') {
   const bytes = new Uint8Array(ab);
   if (ab.byteLength > cap) throw Error('Berkas melebihi 128 MiB.');
-  if (new TextDecoder().decode(bytes.slice(0, 4)) === 'KES3') {
-    if (ab.byteLength < 49) throw Error('Snapshot terpotong.');
-    if (!crypto.subtle)
-      throw Error('Dekripsi memerlukan HTTPS atau browser lokal yang mendukung Web Crypto.');
+  if (bytes[0] === 75 && bytes[1] === 69 && bytes[2] === 83 && bytes[3] === 51) {
+    encrypted(ab, file ? cap : siteCap);
     busy();
     modal(
       'Buka snapshot',
-      '<p>Masukkan frasa sandi yang diberikan pemilik ekspor. Frasa ini hanya digunakan di browser.</p><label>Frasa sandi<input id="pass" type="password" autocomplete="off" autofocus></label><p id="fail" role="alert"></p>',
+      '<p>Masukkan frasa sandi yang diberikan pemilik ekspor. Untuk data bersama, kunci hanya disimpan di memori tab ini selama sesi aktif.</p><label>Frasa sandi<input id="pass" type="password" autocomplete="off" autofocus></label><p id="fail" role="alert"></p>',
       '<div class="btnRow"><button class="secondary" data-close>Batal</button><button class="primary" id="unlock">Buka data</button></div>',
     );
-    const password = $('#pass'),
-      un = $('#unlock'),
-      msg = $('#fail');
-    password.onkeydown = (e) => {
-      if (e.key === 'Enter') un.click();
-    };
+    const password = $('#pass'), un = $('#unlock'), msg = $('#fail');
+    password.onkeydown = (e) => { if (e.key === 'Enter') un.click(); };
     un.onclick = async () => {
       if (un.disabled || !password.value) return;
       un.disabled = true;
       un.textContent = 'Membuka…';
       msg.textContent = '';
       try {
-        const key = await crypto.subtle.importKey(
-          'raw',
-          new TextEncoder().encode(password.value),
-          'PBKDF2',
-          false,
-          ['deriveKey'],
-        );
+        const basePromise = deriveBase(password.value);
         password.value = '';
-        const k = await crypto.subtle.deriveKey(
-          { name: 'PBKDF2', salt: bytes.slice(4, 20), iterations: 600000, hash: 'SHA-256' },
-          key,
-          { name: 'AES-GCM', length: 256 },
-          false,
-          ['decrypt'],
-        );
-        const result = await crypto.subtle.decrypt(
-          { name: 'AES-GCM', iv: bytes.slice(20, 32), additionalData: bytes.slice(0, 32) },
-          k,
-          bytes.slice(32),
-        );
+        const base = await basePromise;
+        const csv = await decryptSnapshot(ab,base,file ? cap : siteCap);
+        if (!dialog.open || !password.isConnected) return;
+        const hash = file ? '' : await cipherHash(ab);
         if (!dialog.open || !password.isConnected) return;
         dialog.close();
-        const csv = decoder.decode(result);
-        commit(await parseAsync(csv), file ? 'local' : 'site', file);
-      } catch (e) {
+        const parsed = await parseAsync(csv);
+        if (!file && !parsed.rows.length) throw Error('Snapshot kosong.');
+        const previous = !file ? siteSession : null;
+        if (previous && source === 'site') {
+          // Explicit re-authentication after key rotation: retain view.
+          busy();
+          replaceShared(parsed,hash,etag,previous);
+          previous.key = base;
+          previous.lastCheck = Date.now();
+          previous.failures = 0;
+          setSiteStatus(previous,previous.paused ? 'paused' : 'active');
+          scheduleRefresh(previous);
+        } else commit(parsed,file ? 'local' : 'site',file,file ? null : {key:base,hash,etag});
+      } catch (err) {
         if (dialog.open && password.isConnected) {
           msg.textContent = 'Frasa sandi salah atau berkas berubah.';
           un.disabled = false;
@@ -1106,68 +1237,224 @@ async function handleBytes(ab, file) {
           password.focus();
         } else if (!dialog.open) {
           busy();
-          errorDialog(e);
+          errorDialog(err);
         }
       }
     };
     return;
   }
   if (!file) throw Error('Snapshot di situs tidak sesuai format KES3. Data publik harus terenkripsi.');
-  let csv;
-  try {
-    csv = decoder.decode(bytes);
-  } catch {
-    throw Error('Gunakan CSV dengan encoding UTF-8.');
-  }
-  commit(await parseAsync(csv), 'local', file);
+  const csv = decoder.decode(bytes);
+  commit(await parseAsync(csv),'local',file);
 }
 async function importFile(file) {
   busy('Membaca berkas…');
   try {
     if (file.size > cap) throw Error('Berkas melebihi 128 MiB.');
-    await handleBytes(await file.arrayBuffer(), file);
-  } catch (e) {
+    await handleBytes(await file.arrayBuffer(),file);
+  } catch (err) {
     busy();
-    errorDialog(e);
+    errorDialog(err);
+  }
+}
+async function readBounded(response, max) {
+  if (Number(response.headers.get('content-length')) > max)
+    throw Error('Snapshot melebihi batas ukuran.');
+  if (!response.body?.getReader) {
+    const ab = await response.arrayBuffer();
+    if (ab.byteLength > max) throw Error('Snapshot melebihi batas ukuran.');
+    return ab;
+  }
+  const reader = response.body.getReader(), chunks=[];
+  let count=0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      count+=part.value.byteLength;
+      if (count > max) {
+        await reader.cancel();
+        throw Error('Snapshot melebihi batas ukuran.');
+      }
+      chunks.push(part.value);
+    }
+  } finally { reader.releaseLock(); }
+  const bytes = new Uint8Array(count);
+  let offset=0;
+  for (const c of chunks) { bytes.set(c,offset);offset+=c.byteLength; }
+  return bytes.buffer;
+}
+async function downloadSite(controller, etag = '') {
+  const timer=setTimeout(()=>controller.abort(),60000);
+  try {
+    const headers=etag ? {'If-None-Match':etag} : {};
+    const response=await fetch('./kiriman.kes',{cache:'no-store',signal:controller.signal,headers});
+    if (response.status===304 && etag) return { unchanged:true };
+    if (!response.ok) throw Error('Snapshot belum tersedia.');
+    return { ab:await readBounded(response,siteCap),etag:response.headers.get('etag') || '' };
+  } finally { clearTimeout(timer); }
+}
+async function refreshShared(manual = false) {
+  const session = siteSession;
+  if (!sessionReady(session)) return;
+  if (session.inflight) { if (manual) toast('Pemeriksaan sedang berjalan.'); return; }
+  if (!manual && (session.paused || !updateAllowed() || navigator.onLine === false)) {
+    if (!session.paused) {
+      setSiteStatus(session,'deferred');
+      if (!document.hidden) scheduleRefresh(session,15000);
+    }
+    return;
+  }
+  // Explicit refresh may re-authenticate a changed key; automatic refresh
+  // never opens a dialog or discards the last good data.
+  session.inflight=true;
+  const controller=new AbortController();
+  session.controller=controller;
+  clearTimeout(refreshTimer);
+  setSiteStatus(session,'checking');
+  let retry=refreshInterval, reauth=null;
+  try {
+    const fresh=await downloadSite(controller,manual ? '' : session.etag);
+    if (!sessionReady(session) || controller.signal.aborted || (!manual && session.paused)) return;
+    session.lastCheck=Date.now();
+    if (fresh.unchanged) {
+      session.failures=0;
+      setSiteStatus(session,session.paused?'paused':'active');
+      if (manual) toast('Data masih terbaru.');
+      return;
+    }
+    encrypted(fresh.ab,siteCap);
+    const hash=await cipherHash(fresh.ab);
+    if (!sessionReady(session) || controller.signal.aborted || (!manual && session.paused)) return;
+    if (hash===session.hash) {
+      session.etag=fresh.etag;
+      session.failures=0;
+      setSiteStatus(session,session.paused?'paused':'active');
+      if (manual) toast('Data masih terbaru.');
+      return;
+    }
+    let csv;
+    try { csv=await decryptSnapshot(fresh.ab,session.key,siteCap); }
+    catch (err) {
+      if (!sessionReady(session) || controller.signal.aborted || (!manual && session.paused)) return;
+      if (err.name==='OperationError') {
+        if (manual) reauth=fresh;
+        else {
+          session.failures++;
+          retry=Math.min(300000,refreshInterval*2**Math.min(3,session.failures));
+          setSiteStatus(session,'unlock');
+        }
+        return;
+      }
+      throw err;
+    }
+    if (!sessionReady(session) || controller.signal.aborted || (!manual && session.paused)) return;
+    const parsed=await parseAsync(csv,{background:true,signal:controller.signal});
+    if (!sessionReady(session) || controller.signal.aborted || (!manual && session.paused)) return;
+    if (!updateAllowed() && !manual) {
+      retry=15000;
+      setSiteStatus(session,'deferred');
+      return;
+    }
+    // Do not disrupt dialogs or a foreground file import started during a
+    // manual fetch, either. Next automatic check will try again.
+    if (dialog.open || !$('#busy').hidden) {
+      retry=15000;
+      setSiteStatus(session,session.paused?'paused':'deferred');
+      return;
+    }
+    replaceShared(parsed,hash,fresh.etag,session);
+    session.lastCheck=Date.now();
+    session.failures=0;
+    setSiteStatus(session,session.paused?'paused':'active');
+  } catch (err) {
+    if (!sessionReady(session) || controller.signal.aborted && session.paused) return;
+    session.lastCheck=Date.now();
+    session.failures++;
+    retry=Math.min(300000,refreshInterval*2**Math.min(3,session.failures));
+    setSiteStatus(session,'failed');
+    if (manual && !dialog.open && $('#busy').hidden)
+      toast('Pembaruan belum tersedia. Data sebelumnya tetap ditampilkan.');
+  } finally {
+    if (siteSession===session) {
+      session.inflight=false;
+      session.controller=null;
+      if (reauth && !dialog.open && $('#busy').hidden) {
+        setSiteStatus(session,'unlock');
+        await handleBytes(reauth.ab,null,reauth.etag).catch(err=>toast('Snapshot belum dapat dibuka.'));
+      }
+      scheduleRefresh(session,retry);
+    }
   }
 }
 async function fetchSite(init = false, explicit = false) {
-  if (location.protocol === 'file:') {
+  if (source==='site' && siteSession && !init) return refreshShared(true);
+  if (location.protocol==='file:') {
     if (init || !explicit) demo();
     else toast('Pilih file .kes melalui Muat data saat membuka dari komputer.');
     return;
   }
   busy('Membaca sumber situs…');
-  const controller = new AbortController(),
-    id = setTimeout(() => controller.abort(), 12000);
+  const controller=new AbortController();
   try {
-    const res = await fetch('./kiriman.kes', { cache: 'no-store', signal: controller.signal });
-    if (!res.ok || Number(res.headers.get('content-length')) > cap)
-      throw Error('Snapshot tidak tersedia atau melebihi batas ukuran.');
-    const ab = await res.arrayBuffer();
-    if (ab.byteLength <= 12 && decoder.decode(ab).trim() === 'DEMO') {
-      if (init || (!explicit && source === 'demo')) demo();
-      else {
-        busy();
-        toast('Situs ini belum memiliki snapshot bersama.');
-      }
+    const {ab,etag}=await downloadSite(controller);
+    if (ab.byteLength<=12 && decoder.decode(ab).trim()==='DEMO') {
+      if (init || (!explicit && source==='demo')) demo();
+      else { busy();toast('Situs ini belum memiliki snapshot bersama.'); }
       return;
     }
     if (init) demo();
-    await handleBytes(ab, null);
-  } catch (e) {
+    await handleBytes(ab,null,etag);
+  } catch (err) {
     if (init) demo();
     busy();
     if (init) toast('Snapshot situs tidak dapat dibaca. Menampilkan data demo.');
-    else errorDialog(e);
-  } finally {
-    clearTimeout(id);
+    else errorDialog(err);
   }
 }
 $('#refresh').onclick = () => {
-  if (source === 'local') loadDialog();
+  if (source==='local') loadDialog();
   else fetchSite();
 };
+function toggleAuto() {
+  const session=siteSession;
+  if (!sessionReady(session)) return;
+  dialog.close();
+  session.paused=!session.paused;
+  if (session.paused) {
+    clearTimeout(refreshTimer);
+    session.controller?.abort();
+    setSiteStatus(session,'paused');
+  } else {
+    setSiteStatus(session,'active');
+    scheduleRefresh(session,0);
+  }
+}
+function lockShared() {
+  dialog.close();
+  demo();
+  toast('Sesi data bersama dikunci. Buka snapshot untuk masuk lagi.');
+}
+document.addEventListener('visibilitychange',()=>{
+  const session=siteSession;
+  if (!sessionReady(session) || session.paused) return;
+  if (document.hidden) {
+    clearTimeout(refreshTimer);
+    if (!session.inflight) setSiteStatus(session,'deferred');
+  } else if (!session.inflight) scheduleRefresh(session,Math.max(0,refreshInterval-(Date.now()-session.lastCheck)));
+});
+window.addEventListener('online',()=>{
+  const session=siteSession;
+  if (sessionReady(session) && !session.paused && !session.inflight)
+    scheduleRefresh(session,0);
+});
+window.addEventListener('pagehide',forgetSite);
+window.addEventListener('pageshow',e=>{
+  if (e.persisted && source==='site' && !siteSession) {
+    demo();
+    toast('Sesi sebelumnya dikunci. Buka snapshot kembali.');
+  }
+});
 setInterval(() => {
   if (document.hidden || view === 'table' || !$('#busy').hidden || dialog.open || !data.rows.length) return;
   const ts = Date.now();
