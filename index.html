@@ -14,13 +14,13 @@
     <link rel="icon" href="logo.svg" />
     <link rel="preload" href="inter.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="ui.css?v=4" />
-    <link rel="stylesheet" href="pengiriman.css?v=4" />
+    <link rel="stylesheet" href="pengiriman.css?v=42" />
     <script src="icons.js" defer></script>
     <script src="atlas.js" defer></script>
     <script src="engine.js?v=4" defer></script>
     <script src="demo.js?v=4" defer></script>
     <script src="map.js?v=4" defer></script>
-    <script src="globe.js?v=4" defer></script>
+    <script src="globe.js?v=42" defer></script>
     <script src="app.js?v=4" defer></script>
     <script src="finder.js?v=4" defer></script>
   </head>
@@ -104,9 +104,13 @@
               <svg id="tracks" xmlns="http://www.w3.org/2000/svg"></svg>
               <div id="marks"></div>
             </div>
-            <div id="globe" hidden></div>
+            <div id="globe" role="region" aria-label="Satelit 3D cerah. Geser peta, gulir untuk zoom dan gunakan tombol putar untuk melihat sudut lain." hidden></div>
             <div class="mapTop">
-              <div class="dimensions"><button id="flat" aria-pressed="true">2D</button><button id="three" aria-pressed="false">3D</button></div>
+              <div class="dimensions"><button id="flat" aria-pressed="true">2D</button><button id="three" title="Satelit 3D · Cerah" aria-pressed="false">3D</button></div>
+              <div id="angles" class="dimensions" role="group" aria-label="Kamera satelit" hidden>
+                <button id="voyageCam" aria-pressed="true" title="Tampilkan seluruh rute yang tersedia">Rute</button>
+                <button id="shipCam" aria-pressed="false" title="Dekati kapal terpilih">Kapal</button>
+              </div>
               <button id="layers" class="mapbtn" aria-expanded="false">
                 <i data-i="Layers"></i>Lapisan<i data-i="ChevronDown"></i>
               </button>

@@ -106,3 +106,30 @@ nav button{font-size:13px;letter-spacing:-.025em;color:var(--text)}
  body:not(.finding):has(#side.sheet) #mapPanel.full{z-index:31}
  #side.sheet{bottom:0;max-height:49dvh}
 }
+
+/* Satelit cerah. Keep the 2D controls and the search page independent. */
+#globe{background:#3d91d2}
+#angles[hidden],#mapPanel:not(.satellite) #angles{display:none}
+#angles button{font:600 13px Inter,system-ui,sans-serif;width:auto;padding:0 13px}
+#angles [aria-pressed=true]{color:white;background:#115aca}
+.satellite #globeNote{color:#0a3956;background:#fffffff2;border:1px solid #184c721a;border-radius:8px;box-shadow:0 2px 9px #123a5a21;font-weight:600}
+.satellite #globeNote:before{content:"";display:inline-block;background:#e89520;width:7px;height:7px;border-radius:50%;margin:0 7px 1px 0}
+.satellite #globeNote[data-state=source]:before{background:#098560}
+.satellite #globeNote[data-state=loading]:before{background:#126ce4}
+.satellite #globe .cesium-widget-credits{background:#092b446b;border-radius:4px;padding:0 4px}
+.satellite #globe .cesium-credit-textContainer{color:white}
+.satellite #globe canvas:focus-visible{outline:2px solid #fff;outline-offset:-3px}
+#mapPanel.satellite #orbit{height:38px;display:grid;place-items:center}
+#mapPanel.satellite .mapTools{bottom:75px}
+#mapPanel.satellite #legend{bottom:30px}
+@media(max-width:650px){
+  #angles button{font-size:12px;padding:0 10px}
+  .satellite #globeNote{top:53px;left:9px;font-size:10px;max-width:calc(100% - 62px);padding:5px 8px}
+  #mapPanel.satellite #orbit{right:9px;top:54px;height:32px;width:32px;font-size:18px}
+  #mapPanel.satellite .mapTools{right:9px;bottom:70px}
+  #mapPanel.satellite #legend{bottom:28px}
+}
+@media(max-height:540px) and (max-width:900px){
+  #mapPanel.satellite .mapTools{display:flex;bottom:65px;gap:4px}
+  #mapPanel.satellite .mapTools>div{display:flex}
+}
