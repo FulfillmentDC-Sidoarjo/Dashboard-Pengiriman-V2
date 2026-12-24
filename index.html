@@ -7,28 +7,33 @@
     <meta name="referrer" content="no-referrer" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: blob: https://cdn.jsdelivr.net https://gibs.earthdata.nasa.gov; connect-src 'self' blob: data: https://cdn.jsdelivr.net https://gibs.earthdata.nasa.gov; font-src 'self' data:; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
-    <title>Kesaktian • Peta pengiriman</title>
+    <!-- Kesaktian v3.4 sync handshake -->
+    <title>Dashboard Pengiriman</title>
     <link rel="icon" href="logo.svg" />
     <link rel="preload" href="inter.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="ui.css" />
+    <link rel="stylesheet" href="ui.css?v=4" />
+    <link rel="stylesheet" href="pengiriman.css?v=4" />
     <script src="icons.js" defer></script>
     <script src="atlas.js" defer></script>
-    <script src="engine.js" defer></script>
-    <script src="demo.js" defer></script>
-    <script src="map.js" defer></script>
-    <script src="app.js" defer></script>
+    <script src="engine.js?v=4" defer></script>
+    <script src="demo.js?v=4" defer></script>
+    <script src="map.js?v=4" defer></script>
+    <script src="globe.js?v=4" defer></script>
+    <script src="app.js?v=4" defer></script>
+    <script src="finder.js?v=4" defer></script>
   </head>
-  <body>
+  <body class="finding">
     <header>
-      <div class="word"><img src="logo.svg" width="36" height="36" alt="" />Kesaktian</div>
+      <button class="word" id="home" aria-label="Beranda pencarian"><img src="logo.svg?v=4" width="40" height="36" alt=""><span>Dashboard Pengiriman</span></button>
       <nav aria-label="Halaman">
         <button data-tab="map" class="on"><i data-i="Map"></i>Peta<span> pengiriman</span></button>
         <button data-tab="table"><i data-i="List"></i>Daftar order</button>
         <button data-tab="sail"><i data-i="Ship"></i>Pelayaran</button>
       </nav>
       <div class="tools">
+        <button class="icon" id="findAgain" aria-label="Kembali ke pencarian"><i data-i="Search"></i></button>
         <button id="source" title="Informasi dan kualitas data"><b></b><span id="feed">Memuat…</span></button>
         <button class="icon" id="refresh" aria-label="Muat ulang data"><i data-i="RefreshCw"></i></button>
         <button class="icon" id="theme" aria-label="Mode gelap"><i data-i="Moon"></i></button>
@@ -37,6 +42,26 @@
         </button>
       </div>
     </header>
+    <section id="finder" aria-label="Pencarian pengiriman">
+      <div class="hero" aria-hidden="true"></div>
+      <div class="findTop">
+        <h1>Dashboard <span>Pengiriman</span></h1>
+        <form id="lookup" role="search">
+          <label class="pick"><select aria-label="Cari berdasarkan" id="field">
+            <option value="">Semua</option><option value="key">Order</option><option value="external">External Order</option>
+            <option value="lc">Nomor LC</option><option value="ship">Nama Kapal</option><option value="container">No. Container</option>
+          </select><i data-i="ChevronDown"></i></label>
+          <input id="term" aria-label="Kata kunci pengiriman" type="search" enterkeyhint="search" autocomplete="off" maxlength="160" placeholder="Cari order, LC, kapal, atau kontainer…" required>
+          <button class="send" type="submit" aria-label="Cari"><i data-i="Search"></i></button>
+        </form>
+        <div id="prompt" role="status"></div>
+      </div>
+      <section id="results" hidden aria-label="Hasil pencarian">
+        <div class="resBar"><b id="hits" role="status"></b><select id="narrow" aria-label="Filter moda"><option value="">Semua moda</option><option value="sea">Laut</option><option value="road">Darat</option><option value="other">Tanpa moda</option></select></div>
+        <div id="tickets"></div>
+        <div id="pager"></div>
+      </section>
+    </section>
     <main>
       <section id="kpis" aria-label="Ringkasan"></section>
       <section id="workspace">
@@ -79,7 +104,9 @@
               <svg id="tracks" xmlns="http://www.w3.org/2000/svg"></svg>
               <div id="marks"></div>
             </div>
+            <div id="globe" hidden></div>
             <div class="mapTop">
+              <div class="dimensions"><button id="flat" aria-pressed="true">2D</button><button id="three" aria-pressed="false">3D</button></div>
               <button id="layers" class="mapbtn" aria-expanded="false">
                 <i data-i="Layers"></i>Lapisan<i data-i="ChevronDown"></i>
               </button>
@@ -98,6 +125,7 @@
                 ><button class="icon" id="zout" aria-label="Perkecil"><i data-i="Minus"></i></button>
               </div>
             </div>
+            <div id="globeNote" hidden role="status"></div><button id="orbit" hidden class="mapbtn" aria-label="Putar peta 30 derajat">↻</button>
             <div id="legend"></div>
             <button id="credit" aria-label="Sumber dan metode peta">Natural Earth · GeoNames · Mapzen</button>
             <div id="mapempty" hidden></div>

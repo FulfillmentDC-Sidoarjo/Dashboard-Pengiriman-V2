@@ -1,4 +1,4 @@
-KESAKTIAN / Peta vektor Indonesia
+Dashboard Pengiriman / Peta vektor Indonesia
 
 Natural Earth • https://www.naturalearthdata.com/
 Public domain, resolusi 1:10 juta. Batas administratif, garis pantai, danau, sungai, batimetri disederhanakan dan diproyeksikan ulang untuk tampilan layar. Batas wilayah bersifat referensi dan tidak mengikuti semua pemekaran terbaru.
@@ -33,3 +33,10 @@ https://github.com/tilezen/joerd/blob/master/docs/attribution.md
   2015. All rights reserved;
 * United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data
   courtesy of the U.S. Geological Survey.
+
+Dashboard Pengiriman v4
+Satelit 3D • NASA GIBS / Blue Marble Shaded Relief and Bathymetry, NASA Earth Science Data and Information System (ESDIS).
+https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api
+CesiumJS 1.130.0 • Apache-2.0 • https://github.com/CesiumGS/cesium/blob/1.130/LICENSE.md
+Distribusi runtime 3D dari https://cdn.jsdelivr.net/npm/cesium@1.130.0/Build/Cesium/
+Model Nusantara 208 dan visual laut dibuat khusus di Blender. GLB dikompresi dengan Google Draco dan glTF Transform.

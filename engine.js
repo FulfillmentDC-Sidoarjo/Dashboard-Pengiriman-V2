@@ -179,9 +179,15 @@ function DataEngine() {
         if (old && old[4] !== p[4] && Math.abs(p[2] - old[2]) + Math.abs(p[3] - old[3]) > 0.2) clashes.add(k);
         else places.set(k, p);
       }
+    const cachedCities=new Map(),cachedDates=new Map();
+    const cityId=(s)=>{
+      if(cachedCities.has(s))return cachedCities.get(s);
+      const k=citykey(s);if(cachedCities.size<6000)cachedCities.set(s,k);
+      return k;
+    };
     const place = (n) => {
       if (!n) return null;
-      const k = citykey(n);
+      const k = cityId(n);
       return clashes.has(k) ? null : places.get(k);
     };
     let invalidDate = 0,
@@ -201,13 +207,15 @@ function DataEngine() {
         );
       ids.add(id);
       const date = (k) => {
-        const a = get(k),
-          t = isoDate(a);
+        const a=get(k);
+        if(!a)return '';
+        let t=cachedDates.get(a);
+        if(t===undefined){t=isoDate(a);if(cachedDates.size<25000)cachedDates.set(a,t)}
         if (a && !t) invalidDate++;
         return t;
       };
       const modeKey = norm(get('MODE') || get('TRANSPORTTYPE')),
-        mode = /^(SEA|LAUT|OCEAN)$/.test(modeKey)
+        mode = /^(SEA|LAUT|OCEAN|MARITIME)$/.test(modeKey) || (!modeKey && (get('SHIP') || get('NAMA_KAPAL')))
           ? 'sea'
           : /^(ROAD|LAND|DARAT|TRUCK|TRUCKING|GROUND)$/.test(modeKey)
             ? 'road'
@@ -229,13 +237,22 @@ function DataEngine() {
         carrier = get('CARRIER'),
         lc = get('LC') || get('NO_LC_HUB'),
         tpe = get('TYPE') || get('JENISARMADA');
+      const external = get('EXTERNAL_ORDER') || get('EXTERNAL_ORDER_KEY'),
+        container = get('CONTAINER_NO') || get('NO_CONTAINER') || get('NO._CONTAINER');
       let p = place(city),
         o = place(origin),
         d = place(port),
         match = mode === 'sea' ? d || p : p || d;
       let pt = match ? [match[3], match[2]] : null,
         recorded = false;
-      if (get('LAT') || get('LNG')) {
+      if (mode==='sea' && (get('SHIP_LAT') || get('SHIP_LON') || get('SHIP_LNG'))) {
+        const x=get('SHIP_LON') || get('SHIP_LNG'), y=get('SHIP_LAT');
+        const lat=Number(y.replace(',','.')), lon=Number(x.replace(',','.'));
+        if (x && y && /^[-+]?\d+(?:[.,]\d+)?$/.test(x) && /^[-+]?\d+(?:[.,]\d+)?$/.test(y) &&
+            Math.abs(lat)<=90 && Math.abs(lon)<=180 && (lat || lon)) {
+          pt=[lon,lat]; recorded=true;
+        } else badCoords++;
+      } else if (get('LAT') || get('LNG')) {
         const la = Number(get('LAT')),
           lo = Number(get('LNG'));
         if (get('LAT') && get('LNG') && la >= -19 && la <= 17 && lo >= 85 && lo <= 150) {
@@ -249,11 +266,11 @@ function DataEngine() {
         end = tz2 != null ? toTime(eta, tz2, 12) : NaN;
       const group =
         mode === 'sea' && ship && origin && port && atd && eta
-          ? JSON.stringify([norm(ship), citykey(origin), citykey(dest), atd, eta])
+          ? JSON.stringify([norm(ship), cityId(origin), cityId(dest), atd, eta, recorded ? pt : null])
           : JSON.stringify([
               mode,
               lc || '@' + id,
-              citykey(dest),
+              cityId(dest),
               atd,
               eta,
               norm(ship || fleet),
@@ -265,7 +282,7 @@ function DataEngine() {
       const closed = ['CLOSE SHIPMENT', 'CLOSED', 'SELESAI', 'DELIVERED'].includes(norm(ss));
       const row = {
         id,
-        key: get('ORDER_KEY'),
+        key: get('ORDER_KEY'), external, container,
         lc,
         ship,
         city,
@@ -302,9 +319,12 @@ function DataEngine() {
         positionTime: get('POSITION_TIME'),
         sourceDate: get('UPDATED_AT'),
       };
+      // Pre-normalize the five fields once in the CSV worker. Never concatenate
+      // values without a separator: a hit must belong to a single identifier.
+      row.token='|'+[row.key,external,lc,ship,container].join('|').normalize('NFKC').toUpperCase().replace(/[\s\u200B\uFEFF-]+/g,'')+'|';
       row.by = ship || driver || fleet || carrier || '';
       row.search = norm(
-        [id, row.key, lc, ship, city, origin, dest, driver, fleet, carrier, tpe, st, ful, ss, row.area].join(
+        [id, row.key, external, container, lc, ship, city, origin, dest, driver, fleet, carrier, tpe, st, ful, ss, row.area].join(
           ' ',
         ),
       );
@@ -326,6 +346,8 @@ function DataEngine() {
     return {
       rows,
       meta: {
+        hasExternal: rows.some(r=>!!r.external),
+        hasContainer: rows.some(r=>!!r.container),
         invalidDate,
         badCoords,
         missing,

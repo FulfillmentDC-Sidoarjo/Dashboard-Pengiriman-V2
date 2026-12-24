@@ -46,6 +46,17 @@ function along(path, p) {
   return path[i].map((v, j) => path[i - 1][j] + f * (v - path[i - 1][j]));
 }
 function locate(g, now) {
+  locateBase(g, now);
+  g.simulated = g.r.mode==='sea' && !g.r.recorded;
+  if(g.simulated){
+    if(!g.pt) {
+      g.pt=g.r.originPt || [115.3,-5.25];
+      g.method=g.r.originPt ? 'Pelabuhan asal' : 'Titik ilustrasi Laut Jawa · rute tidak diketahui';
+    }
+    g.method='Simulasi · '+g.method;
+  }
+}
+function locateBase(g, now) {
   const r = g.r,
     sea = r.mode === 'sea';
   g.route = null;
@@ -298,8 +309,8 @@ function buildMap(choose, areaChange, pickStatus) {
     frame = 0;
     if (!w || !h) return;
     z = clamp(z, Math.max(w / 70, h / 45), 850);
-    cx = clamp(cx, 84, 152);
-    cy = clamp(cy, -19, 17);
+    cx = clamp(cx, -180, 180);
+    cy = clamp(cy, -90, 90);
     geo.setAttribute(
       'viewBox',
       [(cx - 90 - w / z / 2) * 1000, (-cy - h / z / 2) * 1000, (w * 1000) / z, (h * 1000) / z].join(' '),
@@ -370,6 +381,7 @@ function buildMap(choose, areaChange, pickStatus) {
           (t.mix ? '#445d85' : states[g.status][1]) +
           '">' +
           (group ? num(t.items.length) : icon(vehicle(g.r))) +
+          (!group && g.simulated ? '<span class="simMark">Simulasi</span>' : '') +
           '</button>'
         );
       })
@@ -546,11 +558,12 @@ function buildMap(choose, areaChange, pickStatus) {
       else schedule();
     },
     focus(g) {
+      const changed=selected?.key!==g?.key;
       selected = g;
       packPoints();
       if (g?.pt) {
         const [x, y] = xy(g.pt);
-        if (x < 50 || x > w - 50 || y < 65 || y > h - 70) fit(g.route || [g.pt]);
+        if (changed || x < 50 || x > w - 50 || y < 65 || y > h - 70) fit([g.pt]);
       }
       schedule();
     },

@@ -1,4 +1,5 @@
 'use strict';
+// DASHBOARD_PENGIRIMAN_V4
 for (const e of all('[data-i]')) e.outerHTML = icon(e.dataset.i);
 for (const b of all('button[aria-label]')) b.title = b.getAttribute('aria-label');
 const statuses = {
@@ -132,7 +133,7 @@ let f = defaults(),
   sort = 'original',
   sel = null,
   total;
-const map = buildMap(
+const plane = buildMap(
   choose,
   (a) => {
     f.area = a;
@@ -143,6 +144,7 @@ const map = buildMap(
     apply(true);
   },
 );
+const map=globeBridge(plane,choose);
 function spark(v, i) {
   if (v.length < 2 || v.some((n) => !Number.isFinite(n))) return '';
   const low = Math.min(...v),
@@ -321,10 +323,15 @@ function activeFilters() {
 }
 function apply(adapt = false, keep = false) {
   clearTimeout(delay);
+  if(document.body.classList.contains('finding')){
+    sel=null;groups=[];rows=[];showing=[];total=null;
+    detail.hidden=true;$('#side').classList.remove('sheet');map.visible(false);
+    return;
+  }
   now = Date.now();
   hideTip();
   let pos = keep ? list.scrollTop : 0,
-    key = keep ? sel?.key : null;
+    key = keep ? sel?.key : null, picked=keep ? sel?.selectedId : null;
   const q = E.norm(f.q).split(' ').filter(Boolean);
   rows = data.rows.filter((r) => matches(r, q));
   total = E.group(rows, now);
@@ -347,6 +354,7 @@ function apply(adapt = false, keep = false) {
     b.classList.toggle('on', b.dataset.tab === view);
     b.setAttribute('aria-current', b.dataset.tab === view ? 'page' : 'false');
   }
+  map.visible(view==='map' && !document.body.classList.contains('finding'));
   if (view === 'map') {
     map.resize();
     map.set(groups, f.area, f.status, adapt);
@@ -354,7 +362,7 @@ function apply(adapt = false, keep = false) {
     list.scrollTop = pos;
     if (key) {
       let g = groups.find((g) => g.key === key);
-      if (g) choose([g], keep);
+      if(g){g.selectedId=picked;choose([g],keep)}
     }
   } else renderTable();
 }
@@ -460,7 +468,7 @@ function fields(pairs) {
 function orderInfo(r) {
   const p = [
     ['ID', r.id],
-    ['Order key', r.key],
+    ['Order key', r.key], ['External Order',r.external], ['No. Container', r.container],
     ['No. LC', r.lc],
     ['Kota', r.city],
     ['Tanggal permintaan', displayDate(r.req)],
@@ -493,7 +501,7 @@ function orderInfo(r) {
   $('#goMap').onclick = () => {
     dialog.close();
     const group = groups.find((g) => g.rows.includes(r));
-    openGroup(group);
+    if(group)group.selectedId=r.id;openGroup(group);
   };
 }
 function closeDetail() {
@@ -506,11 +514,11 @@ function closeDetail() {
 }
 function openGroup(g) {
   if (!g) return;
-  const k = g.key;
+  const k = g.key,id=g.selectedId;
   if (view !== 'map') {
     view = 'map';
     apply();
-    g = groups.find((item) => item.key === k);
+    g = groups.find((item) => item.key === k);if(g)g.selectedId=id;
   }
   if (g) choose([g]);
 }
@@ -560,7 +568,9 @@ function choose(items, stayFull = false) {
     more();
     return;
   }
-  const { r, rows: subset, vol, method, progress, route: line } = sel;
+  const {rows: subset, vol, method, progress, route: line } = sel;
+  const selectedRow=sel.selectedId && subset.find(x=>x.id===sel.selectedId);
+  const r=selectedRow||sel.r;
   let p = [
     ['Moda', modeTitle[r.mode]],
     ['Pembawa', r.carrier],
@@ -570,7 +580,11 @@ function choose(items, stayFull = false) {
   ];
   if (r.mode === 'sea')
     p = [
-      ['Status shipment', r.ss],
+      ['Nomor LC', [...new Set(subset.map(x=>x.lc).filter(Boolean))].join(', ')],
+      ['Nama Kapal', r.ship || 'Belum tersedia'],
+      ['No. Container', [...new Set(subset.map(x=>x.container).filter(Boolean))].join(', ') || 'Belum tersedia'],
+      ['Status', r.ss || label(sel)],
+      ...(r.recorded ? [['Koordinat', r.pt[1]+', '+r.pt[0]]] : []),
       ['Posisi sumber', r.position],
       ['POO', displayDate(r.poo)],
       ['ETD', displayDate(r.etd)],
@@ -610,6 +624,7 @@ function choose(items, stayFull = false) {
       '</div>' +
       (line ? '<progress max="1" value="' + progress + '"></progress>' : '') +
       (message ? '<p class="muted">' + message + '</p>' : '') +
+      (selectedRow?'<div class="pickedOrder">'+fields([['Order key',r.key],['External Order',r.external],['LC dipilih',r.lc],['Kontainer dipilih',r.container]])+'</div>':'')+
       fields(p) +
       '<h3>Order terkait</h3><div id="related"></div></div>',
   );
@@ -761,7 +776,9 @@ $('#status').onchange = (e) => {
 };
 for (const b of all('[data-tab]'))
   b.onclick = () => {
-    if (view === b.dataset.tab) return;
+    const coming=document.body.classList.contains('finding');
+    document.body.classList.remove('finding','showing');
+    if (!coming && view === b.dataset.tab) return;
     if (view === 'sail') f.mode = previousMode;
     view = b.dataset.tab;
     if (view === 'sail') {
@@ -776,7 +793,7 @@ for (const b of all('[data-mode]'))
     apply(true);
   };
 document.addEventListener('keydown', (e) => {
-  if (dialog.open) return;
+  if (dialog.open || document.body.classList.contains('finding')) return;
   if (e.key === 'Escape') {
     map.leaveFull();
     if (!detail.hidden) closeDetail();
@@ -936,6 +953,9 @@ $('#source').onclick = () => {
         ['Pemeriksaan terakhir', siteTime(siteSession.lastCheck)],
       ] : []),
       ['Order', num(data.rows.length)],
+      ['Dengan External Order', num(data.rows.filter(r=>r.external).length)],
+      ['Dengan nomor kontainer', num(data.rows.filter(r=>r.container).length)],
+      ['Order laut dengan koordinat', num(data.rows.filter(r=>r.mode==='sea'&&r.recorded).length)],
       ['CBM kosong / tidak valid', num(m.missing || 0)],
       ['Nilai tanggal tidak valid', num(m.invalidDate || 0)],
       ['Koordinat tidak valid', num(m.badCoords || 0)],
@@ -987,6 +1007,7 @@ const publicColumnsText = 'ID,ORDER_KEY,CITY,STATUS,FULFILLMENT,CBM,CBM_QUALITY,
 function publicMatrix(text, engine) {
   const matrix = engine.csv(text);
   const expected = 'ID,ORDER_KEY,CITY,STATUS,FULFILLMENT,CBM,CBM_QUALITY,REQ_DATE,UPDATED_AT,LC,MODE,DRIVER,ARMADA,TYPE,CARRIER,ORIGIN,DESTINATION,SHIP,STATUS_SHIPMENT,POSITION,POO,ETD,ATD,ETA,ATA,DOORING'.split(',');
+  if(matrix[0]?.length===expected.length+4) expected.push('EXTERNAL_ORDER','CONTAINER_NO','SHIP_LAT','SHIP_LON');
   if (!matrix.length || matrix[0].length !== expected.length ||
       matrix[0].some((x,i) => x !== expected[i])) throw Error('Format Open Access tidak valid.');
   if (matrix.length < 2) throw Error('Snapshot publik kosong.');
@@ -1062,6 +1083,7 @@ function siteTime(t) {
 function setSiteStatus(session, status) {
   if (siteSession !== session || source !== 'site') return;
   session.status = status;
+  window.dispatchEvent(new Event('feedstatus'));
   const labels = {
     active: ['Auto aktif', 'Pemeriksaan otomatis setiap 60 detik', 'var(--teal)'],
     checking: ['Auto mengecek', 'Memeriksa snapshot terbaru', '#eba12b'],
@@ -1106,6 +1128,7 @@ async function contentHash(ab) {
 }
 function commit(result, kind, file, shared = null) {
   forgetSite();
+  clearTimeout(toastClock);$('#toast').hidden=true;
   detail.replaceChildren();
   $('#records').replaceChildren();
   dialog.replaceChildren();
@@ -1121,9 +1144,10 @@ function commit(result, kind, file, shared = null) {
   $('#source').style.setProperty('--accent', kind === 'demo' ? '#eba12b' : 'var(--teal)');
   $('#source').title = 'Informasi dan kualitas data';
   $('#source').setAttribute('aria-label', $('#source').title);
-  $('#q').placeholder = kind === 'site' ? 'Cari order, kapal, kode armada, atau kota…' : 'Cari order, kapal, driver, atau kota…';
+  $('#q').placeholder = 'Order, LC, kapal, kontainer, kota…';
   reset();
   busy();
+  window.dispatchEvent(new Event('orderschanged'));
   if (kind === 'site' && shared) {
     siteSession = { hash: shared.hash, etag: shared.etag || '', lastCheck: Date.now(),
       paused: false, controller: null, inflight: false, failures: 0, status: 'active' };
@@ -1143,7 +1167,7 @@ function replaceShared(result, hash, etag, session) {
   if (!sessionReady(session)) return false;
   if (!result.rows.length) throw Error('Snapshot baru kosong; data lama dipertahankan.');
   const old = data, oldTime = sourceTime;
-  const key = sel?.key, selectedOrder = sel?.r?.id;
+  const key = sel?.key, selectedOrder = sel?.selectedId||sel?.r?.id;
   const detailScroll = detail.scrollTop, listScroll = list.scrollTop;
   const jobs = list.querySelectorAll('.journey').length;
   const related = $('#related')?.querySelectorAll('[data-r]').length || 0;
@@ -1154,10 +1178,11 @@ function replaceShared(result, hash, etag, session) {
     data = result;
     sourceTime = Date.now();
     apply(!old.rows.length,true);
+    window.dispatchEvent(new Event('orderschanged'));
     if (view === 'map') {
-      if (key && !sel && selectedOrder) {
+      if (key && (!sel || !sel.rows.some(r=>r.id===selectedOrder)) && selectedOrder) {
         const match = groups.find(g => g.rows.some(r => r.id === selectedOrder));
-        if (match) choose([match], true);
+        if(match){match.selectedId=selectedOrder;choose([match],true)}else if(sel)closeDetail()
       }
       for (let n = 40; n < Math.min(jobs,showing.length); n += 40) appendJobs();
       list.scrollTop = listScroll;
@@ -1360,7 +1385,7 @@ window.addEventListener('pageshow',e=>{
   }
 });
 setInterval(() => {
-  if (document.hidden || view === 'table' || !$('#busy').hidden || dialog.open || !data.rows.length) return;
+  if (document.hidden || document.body.classList.contains('finding') || view === 'table' || !$('#busy').hidden || dialog.open || !data.rows.length) return;
   const ts = Date.now();
   if (rows.some((r) => r.mode === 'sea' && E.state(r, now) !== E.state(r, ts))) {
     apply(false, true);

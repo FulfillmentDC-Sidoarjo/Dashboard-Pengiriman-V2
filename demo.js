@@ -2,7 +2,7 @@
 // Fictitious manifest, relative to the session start, never combined with imports.
 function demoData(now) {
   const rows = [
-    'ID ORDER_KEY LC CITY STATUS CBM REQ_DATE MODE DRIVER ARMADA TYPE CARRIER ORIGIN DESTINATION SHIP ATD ETA ATA ETD STATUS_SHIPMENT'.split(
+    'ID ORDER_KEY LC CITY STATUS CBM REQ_DATE MODE DRIVER ARMADA TYPE CARRIER ORIGIN DESTINATION SHIP ATD ETA ATA ETD STATUS_SHIPMENT EXTERNAL_ORDER CONTAINER_NO SHIP_LAT SHIP_LON'.split(
       ' ',
     ),
   ];
@@ -93,6 +93,8 @@ function demoData(now) {
         end ? at(h * (1 - x) + 1) : '',
         begin,
         sea ? (end ? 'Close Shipment' : x > 0 ? 'On Shipment' : 'Menunggu') : '',
+        'EXT-'+String(850000+n), sea ? 'DEMU'+String(1210000+j) : '',
+        j===3 ? '-3.816' : '', j===3 ? '116.82' : '',
       ]);
     }
   });
